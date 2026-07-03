@@ -1,0 +1,165 @@
+#include "config.h"
+#include "globals.h"
+#include "display_scheduler.h"
+#include "system_control.h"
+#include "game_logic.h"
+#include "display.h"
+#include "switch_scan.h"
+#include "sensor.h"
+#include "LED_idle.h"
+#include "colors.h"
+ 
+//MatrixPanel_I2S_DMA dma_display;
+MatrixPanel_I2S_DMA *dma_display = nullptr;
+
+//800kHzでNeoPixelを駆動
+Adafruit_NeoPixel pixels(NUMPIXELS, LED_NEOPIXEL, NEO_GRB + NEO_KHZ800);
+
+//----------------MAIN変数定義-------------------------------
+static unsigned int interrupt_count = 0;
+static uint32_t count100u = 0;
+static uint32_t stime = 0;
+static uint8_t switch_count = 0;
+static int hold_freeze_count = 0;
+
+//100us割り込み設定
+hw_timer_t * timer = NULL;
+void IRAM_ATTR onTimer() {
+  interrupt_count++;
+
+  /*************************/
+  /*    100usチェッカー     */
+  /*************************/
+  if (interrupt_count % 10000 == 0) {
+    count100u = micros();
+  }
+
+  //momentary switchの監視 500usに1回  2us程度
+  if(isSwScanEnabled()){
+    if (interrupt_count % 5 == 0) {
+        switch_scan_int();
+    }
+  }
+
+  //speedKing modeでの10msカウント 100で1秒　10秒で打ち切り
+  if((getGameMode() == GameMode::SPEED_KING) || (getGameMode() == GameMode::SPEED_KING_X3)) {
+    if(interrupt_count % 100 == 0){
+      if((speedTimerFlag == 1) && (speedTimer > 0)){ //カウントダウン処理
+        speedTimer--;
+      } else if((speedTimerFlag == 2) && (speedTimer < 1000)){ //カウントアップ処理
+        speedTimer++;
+      }
+    }
+  }
+
+  //ストップウォッチ処理
+  if (isStopwatchEnabled()) {
+    if (interrupt_count % 10000 == 0) {
+      requestDraw(TASK_STOPWATCH);
+      decrementStopwatch();
+    }
+  }
+
+  /*************************/
+  /*    100usチェッカー     */
+  /*************************/
+  //10000で100u割り込み
+  if ((interrupt_count % 10000) == 0) {
+    //Serial.print("scan time: ");    
+    //Serial.println(micros() - count100u);
+  }
+}
+
+// put function declarations here:
+int myFunction(int, int);
+
+void setup() {
+  //シリアル初期化
+  Serial.begin(115200);
+
+  //ピン設定
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);  // Digital input with pull-up resistors (normal high)
+  
+  delay(200);
+
+  pixels.begin(); //NeoPixelを開始
+  pixels.setPixelColor(0, LED_BLACK);
+  pixels.setPixelColor(1, LED_BLACK);
+  pixels.setPixelColor(2, LED_BLACK);    
+  pixels.show();   //LEDに色を反映  
+  delay(200);
+
+  //タイマー割り込み開始　100us
+  //https://lang-ship.com/blog/work/esp32-timer/
+  timer = timerBegin(1, 80, true);
+  timerAttachInterrupt(timer, &onTimer, true);
+  timerAlarmWrite(timer, 100, true);
+  timerAlarmEnable(timer);
+  delay(200);
+
+  // Module configuration
+  HUB75_I2S_CFG mxconfig(
+    PANEL_RES_X,   // module width
+    PANEL_RES_Y,   // module height
+    PANEL_CHAIN    // Chain length
+  );
+
+  mxconfig.gpio.e = 18;
+  mxconfig.clkphase = false;
+  mxconfig.driver = HUB75_I2S_CFG::FM6126A;
+
+  // Display Setup
+  dma_display = new MatrixPanel_I2S_DMA(mxconfig);
+  dma_display->begin();
+  dma_display->setBrightness8(90); //0-255
+
+  display_select_mode();
+  delay(200);
+
+  sensor_setup();
+  delay(200);
+
+  setSwScanEnable(true);
+  delay(200);
+}
+
+void loop() {
+  sensor_idle();
+  switch_push();
+  switch_hold();
+  if(isSelectViewActive()){
+    LED_shooting_idle();
+  } else {
+    // 各モード固有の非描画処理（フラグ更新など）
+    if (isGameActive()) {
+      switch(getGameMode()){
+        case GameMode::B_SHOOTING: hit_idle(); break; 
+        case GameMode::CLASSIC: hit_idle(); break;
+        case GameMode::FLASH_BAN: flashban_func_idle(); break;
+        case GameMode::FLASH_BAN_EX: flashbanex_func_idle(); break;
+        case GameMode::FLASH_BAN_B: flashban_func_idle(); break;
+        case GameMode::FLASH_BAN_EX_B: flashbanex_func_idle(); break;
+        case GameMode::SPEED_KING: speedKing_func_idle(); break;
+        case GameMode::SPEED_KING_X3: speedKingX_func_idle(); break;
+        default: break;
+      }
+    }
+    
+    // LED処理（描画とは別系統）
+    GameMode m = getGameMode();
+    if(m >= GameMode::FLASH_BAN && m <= GameMode::FLASH_BAN_EX_B) {
+      LED_flashban_idle();
+    } else {
+      LED_shooting_idle();
+    }
+
+    // ディスプレイの更新（優先度とタイムスライスに基づく）
+    updateDisplay();
+  }
+}
+
+// put function definitions here:
+int myFunction(int x, int y) {
+  return x + y;
+}
