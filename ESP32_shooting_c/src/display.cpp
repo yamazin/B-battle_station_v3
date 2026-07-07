@@ -5,6 +5,67 @@
 #include "display.h"
 #include "colors.h"
 
+static const char* getModeDisplayName(GameMode mode) {
+  switch (mode) {
+    case GameMode::B_SHOOTING:     return "B-SHOOTING";
+    case GameMode::CLASSIC:        return "CLASSIC";
+    case GameMode::FLASH_BAN:      return "FLASH BAN";
+    case GameMode::FLASH_BAN_EX:   return "FLASH EX";
+    case GameMode::FLASH_BAN_B:    return "FLASH-B";
+    case GameMode::FLASH_BAN_EX_B: return "FLASH EX-B";
+    case GameMode::SPEED_KING:     return "SPEED KING";
+    case GameMode::SPEED_KING_X3:  return "SPEED X3";
+    default: return "";
+  }
+}
+
+static const char* getModeSerialName(GameMode mode) {
+  switch (mode) {
+    case GameMode::B_SHOOTING:     return "B-Shooting";
+    case GameMode::CLASSIC:        return "Classic";
+    case GameMode::FLASH_BAN:      return "Flash Ban";
+    case GameMode::FLASH_BAN_EX:   return "Flash EX";
+    case GameMode::FLASH_BAN_B:    return "Flash-B";
+    case GameMode::FLASH_BAN_EX_B: return "Flash EX-B";
+    case GameMode::SPEED_KING:     return "SpeedKing";
+    case GameMode::SPEED_KING_X3:  return "SpeedKing X";
+    default: return "";
+  }
+}
+
+static uint16_t getModeTextColor(GameMode mode) {
+  switch (mode) {
+    case GameMode::FLASH_BAN_B:
+    case GameMode::FLASH_BAN_EX_B:
+      return myBLUE;
+    default:
+      return myWHITE;
+  }
+}
+
+// モード名表示エリア(0,22,64,8)を塗り直してテキストを1フレーム分描画
+static void drawModeNameFrame(int16_t x, uint16_t color, const char* name) {
+  dma_display->fillRect(0, 22, 64, 8, dma_display->color444(0, 3, 0));
+  dma_display->setTextSize(1);
+  dma_display->setTextColor(color);
+  dma_display->setCursor(x, 22);
+  dma_display->print(name);
+}
+
+// モード名を画面右外(x=64)から確定位置(x=2)まで左にスライドインさせる
+static void slideInModeName(const char* name, uint16_t color) {
+  const int16_t startX      = 64;
+  const int16_t targetX     = 2;
+  const int16_t stepPx      = 4;
+  const uint16_t stepDelayMs = 20;
+
+  for (int16_t x = startX; x > targetX; x -= stepPx) {
+    drawModeNameFrame(x, color, name);
+    delay(stepDelayMs);
+  }
+  drawModeNameFrame(targetX, color, name);
+}
+
 void display_select_mode() {
   dma_display->clearScreen();
   dma_display->fillScreen(myBLACK);
@@ -18,42 +79,16 @@ void display_select_mode() {
   dma_display->drawRect(1, 0, 62, 19, dma_display->color444(100, 0, 100));
   dma_display->fillRect(0, 22, 64, 8, dma_display->color444(0, 3, 0));
 
-  dma_display->setTextColor(myWHITE);
-  dma_display->setCursor(2, 22);
-
   pixels.setPixelColor(0, LED_BLACK);
   pixels.setPixelColor(1, LED_BLACK);
   pixels.setPixelColor(2, LED_BLACK);
   pixels.show();
   delay(100);
 
-  switch (getGameMode()) {
-    case GameMode::B_SHOOTING:     dma_display->setTextColor(myWHITE);
-                                   dma_display->println("B-SHOOTING");
-                                   Serial.println("B-Shooting"); break;
-    case GameMode::CLASSIC:        dma_display->setTextColor(myWHITE);
-                                   dma_display->println("CLASSIC");
-                                   Serial.println("Classic"); break;
-    case GameMode::FLASH_BAN:      dma_display->setTextColor(myWHITE);
-                                   dma_display->println("FLASH BAN");
-                                   Serial.println("Flash Ban"); break;
-    case GameMode::FLASH_BAN_EX:   dma_display->setTextColor(myWHITE);
-                                   dma_display->println("FLASH EX");
-                                   Serial.println("Flash EX"); break;
-    case GameMode::FLASH_BAN_B:    dma_display->setTextColor(myBLUE);
-                                   dma_display->println("FLASH-B");
-                                   Serial.println("Flash-B"); break;
-    case GameMode::FLASH_BAN_EX_B: dma_display->setTextColor(myBLUE);
-                                   dma_display->println("FLASH EX-B");
-                                   Serial.println("Flash EX-B"); break;
-    case GameMode::SPEED_KING:     dma_display->setTextColor(myWHITE);
-                                   dma_display->println("SPEED KING");
-                                   Serial.println("SpeedKing"); break;
-    case GameMode::SPEED_KING_X3:  dma_display->setTextColor(myWHITE);
-                                   dma_display->println("SPEED X3");
-                                   Serial.println("SpeedKing X"); break;
-    default: break;
-  }
+  GameMode mode = getGameMode();
+  Serial.println(getModeSerialName(mode));
+
+  slideInModeName(getModeDisplayName(mode), getModeTextColor(mode));
 }
 
 void LCD_shooting_startview() {
@@ -89,7 +124,7 @@ void LCD_shooting_startview() {
   dma_display->print(" READY!?");
   delay(1000);
 
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 2; i++) {
     pixels.setPixelColor(0, pixels.Color(50, 0, 0));
     pixels.setPixelColor(1, pixels.Color(50, 0, 0));
     pixels.setPixelColor(2, pixels.Color(50, 0, 0));
@@ -166,6 +201,11 @@ void LCD_shooting_startview() {
 }
 
 void LCD_stopwatch() {
+  // SPEED_KING/SPEED_KING_X3は試行回数ベースの独自表示(LCD_speedKing_idle等)を使うため
+  // ストップウォッチは表示しない
+  GameMode mode = getGameMode();
+  if (mode == GameMode::SPEED_KING || mode == GameMode::SPEED_KING_X3) return;
+
   int sw = getStopwatch();
   if (sw > -1) {
     dma_display->setTextSize(1);

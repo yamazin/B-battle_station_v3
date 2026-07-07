@@ -22,6 +22,7 @@ long getSpeedTimerSum() { return speedTimerSum; }
 void start_shooting_mode() {
   setHitScanEnable(false);
   setSwScanEnable(false);
+  setStopwatchEnable(false);
 
   setGameHitCount(0);
   setGamePoint(0);
@@ -48,6 +49,7 @@ void start_shooting_mode() {
 void activateGame() {
   setHitScanEnable(true);
   setSwScanEnable(true);
+  setStopwatch(GAME_DURATION_SEC);
   setStopwatchEnable(true);
   if (getGameMode() >= GameMode::FLASH_BAN) {
     random_shot_pending = 0;
@@ -59,13 +61,29 @@ void activateGame() {
 }
 
 void hit_idle() {
+  // ターゲットごとの直近ヒット時刻。CLASSICモードのフリーズ時間(400ms)中は
+  // 同一ターゲットへの連続ヒットを無効化する（B_SHOOTINGはフリーズ時間が
+  // 100msとごく短いため実質フリー連射のまま）。
+  static unsigned long lastHitTime[3] = {0, 0, 0};
+
   if (isHitFlagSet()) {
-    setLedFlag1(getHitTarget(), true);
+    uint8_t target = getHitTarget();
+    unsigned long freezeMs = getFreezeTime() / 10; // 100us単位 → ms
+
+    if (millis() - lastHitTime[target] < freezeMs) {
+      setHitFlag(false);
+      return;
+    }
+    lastHitTime[target] = millis();
+
+    setLedFlag1(target, true);
     Serial.println("shooting:hit!");
 
     calculatePoints(getSpeedKmh());
+    setPointPositive(true);
 
     if (getPt()) {
+      addGamePoint(getPt());
       addGameHitCount(1);
     }
 
@@ -83,7 +101,7 @@ void hit_idle() {
 //               correct: calc, LED off, flag → 5
 //               bad (B mode): red on → 6
 //  5        → wait 200ms → 0 (next target)
-//  6-9      → red blink sequence (75+75+150+100 ms) → 0
+//  6-9      → red blink sequence (75+75+150+100 ms) → 1 (same target, no re-roll)
 void flashban_func_idle() {
   static uint8_t target = 0;
   static uint8_t bad_tgt = 0;
@@ -183,7 +201,7 @@ void flashban_func_idle() {
       }
       break;
 
-    case 9: // 誤ターゲット赤点滅④：100ms待機後に減点処理・表示更新 → 0
+    case 9: // 誤ターゲット赤点滅④：100ms待機後に減点処理・表示更新 → 1（同じターゲットのヒット待ちに戻る）
       if (millis() - timer >= 100) {
         setPointPositive(false);
         if (getPt()) {
@@ -192,7 +210,7 @@ void flashban_func_idle() {
         }
         requestDraw(TASK_SHOOTING);
         Serial.println("bad target!");
-        random_shot_pending = 0;
+        random_shot_pending = 1;
       }
       break;
 
@@ -212,6 +230,7 @@ void flashbanex_func_idle() {
   static uint8_t tgt = 0;
   static bool tgt_on[3] = {false, false, false};
   static long tgt_countdown[3] = {0};
+  static long tgt_duration[3] = {0};
   static long count_interval = 0;
   static long count_set = 0;
   static uint8_t bad_tgt = 0;
@@ -220,7 +239,7 @@ void flashbanex_func_idle() {
   switch (set_shot_pending) {
     case 0: // 初期化：tgt_onリセット・出現インターバル設定 → 1（fall through）
       tgt_on[0] = tgt_on[1] = tgt_on[2] = false;
-      count_interval = random(200, 1000);
+      count_interval = random(FLASHBAN_EX_SPAWN_MIN_MS, FLASHBAN_EX_SPAWN_MAX_MS);
       count_set = millis();
       set_shot_pending = 1;
       // fall through
@@ -229,15 +248,16 @@ void flashbanex_func_idle() {
         tgt = random(0, 3);
         tgt_on[tgt] = true;
         tgt_countdown[tgt] = millis();
+        tgt_duration[tgt] = random(FLASHBAN_EX_ACTIVE_MIN_MS, FLASHBAN_EX_ACTIVE_MAX_MS);
         pixels.setPixelColor(tgt, pixels.Color(100, 20, 100));
         pixels.show();
-        count_interval = random(500, 1500);
+        count_interval = random(FLASHBAN_EX_SPAWN_MIN_MS, FLASHBAN_EX_SPAWN_MAX_MS);
         count_set = millis();
       }
 
       for (uint8_t i = 0; i < 3; i++) {
         if (tgt_on[i]) {
-          if (millis() - tgt_countdown[i] > 100) {
+          if (millis() - tgt_countdown[i] > tgt_duration[i]) {
             tgt_on[i] = false;
             pixels.setPixelColor(i, LED_BLACK);
             pixels.show();

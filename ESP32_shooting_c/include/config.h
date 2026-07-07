@@ -34,6 +34,13 @@
 #define DEBOUNCE_TIME 50 // the debounce time in millisecond, increase this time if it still chatters
 #define HOLD_TIME   800 //switch hold time
 
+#define GAME_DURATION_SEC 60 // ゲーム時間（SPEED_KING/SPEED_KING_X3以外）[秒]
+
+#define FLASHBAN_EX_ACTIVE_MIN_MS 1000  // FLASH_BAN_EX/EX_Bでターゲットが点灯し続ける時間の最小値[ms]
+#define FLASHBAN_EX_ACTIVE_MAX_MS 2500  // FLASH_BAN_EX/EX_Bでターゲットが点灯し続ける時間の最大値[ms]
+#define FLASHBAN_EX_SPAWN_MIN_MS  1000  // FLASH_BAN_EX/EX_Bでターゲットが新規出現する間隔の最小値[ms]
+#define FLASHBAN_EX_SPAWN_MAX_MS  2000  // FLASH_BAN_EX/EX_Bでターゲットが新規出現する間隔の最大値[ms]
+
 #define PANEL_RES_X 64      // Number of pixels wide of each INDIVIDUAL panel module. 
 #define PANEL_RES_Y 32     // Number of pixels tall of each INDIVIDUAL panel module.
 #define PANEL_CHAIN 1      // Total number of panels chained one to another
