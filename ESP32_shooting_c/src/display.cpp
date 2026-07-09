@@ -1,3 +1,4 @@
+#include <string.h>
 #include "globals.h"
 #include "system_control.h"
 #include "points.h"
@@ -43,30 +44,35 @@ static uint16_t getModeTextColor(GameMode mode) {
   }
 }
 
-// モード名表示エリア(0,22,64,8)を塗り直してテキストを1フレーム分描画
+// モード名表示エリア(0,20,64,12)を塗り直してテキストを1フレーム分描画
 static void drawModeNameFrame(int16_t x, uint16_t color, const char* name) {
-  dma_display->fillRect(0, 22, 64, 8, dma_display->color444(0, 3, 0));
+  dma_display->fillRect(0, 20, 64, 11, dma_display->color444(0, 3, 0));
   dma_display->setTextSize(1);
   dma_display->setTextColor(color);
   dma_display->setCursor(x, 22);
   dma_display->print(name);
 }
 
-// モード名を画面右外(x=64)から確定位置(x=2)まで左にスライドインさせる
+// モード名を画面右外(x=64)から、幅64pxに対して中央揃えとなる位置まで左にスライドインさせる
+// ダブルバッファ構成のため、1フレーム描画するごとにflipDMABufferで表示に反映する
 static void slideInModeName(const char* name, uint16_t color) {
+  const int16_t charWidthPx = 6; // GFXデフォルトフォント(textSize 1)の1文字あたりの幅
   const int16_t startX      = 64;
-  const int16_t targetX     = 2;
+  const int16_t targetX     = (64 - (int16_t)strlen(name) * charWidthPx) / 2;
   const int16_t stepPx      = 4;
   const uint16_t stepDelayMs = 20;
 
   for (int16_t x = startX; x > targetX; x -= stepPx) {
     drawModeNameFrame(x, color, name);
+    dma_display->flipDMABuffer();
     delay(stepDelayMs);
   }
   drawModeNameFrame(targetX, color, name);
+  dma_display->flipDMABuffer();
 }
 
-void display_select_mode() {
+// タイトル/枠/モード名背景バーの静的部分を描画(呼び出し側でflipすること)
+static void drawSelectScreenStatic() {
   dma_display->clearScreen();
   dma_display->fillScreen(myBLACK);
 
@@ -77,7 +83,11 @@ void display_select_mode() {
   dma_display->println("   STATION");
 
   dma_display->drawRect(1, 0, 62, 19, dma_display->color444(100, 0, 100));
-  dma_display->fillRect(0, 22, 64, 8, dma_display->color444(0, 3, 0));
+  dma_display->fillRect(0, 20, 64, 11, dma_display->color444(0, 3, 0));
+}
+
+void display_select_mode() {
+  drawSelectScreenStatic();
 
   pixels.setPixelColor(0, LED_BLACK);
   pixels.setPixelColor(1, LED_BLACK);

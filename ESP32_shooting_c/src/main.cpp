@@ -105,14 +105,23 @@ void setup() {
     PANEL_CHAIN    // Chain length
   );
 
-  mxconfig.gpio.e = 18;
+  // E pinは1/32スキャン(64px高)パネル専用。このパネルは32px高(1/16スキャン)で
+  // 不要なため未設定(-1)のままにする。
   mxconfig.clkphase = false;
   mxconfig.driver = HUB75_I2S_CFG::FM6126A;
+  // LAT信号切替前後のOEブランキングを増やしてラッチ境界のゴースト/ノイズを抑制
+  // (デフォルト1 → 2、最大4まで調整可)
+  mxconfig.latch_blanking = 2;
 
   // Display Setup
   dma_display = new MatrixPanel_I2S_DMA(mxconfig);
   dma_display->begin();
   dma_display->setBrightness8(90); //0-255
+  // Adafruit GFXのデフォルトのテキスト折り返しを無効化。
+  // 有効なままだと、画面右端を超えて描画したテキストが次の行(パネル下端の
+  // 見えない領域)に折り返され、その一部が下端2pxにゴミとして見えてしまう
+  // (セレクト画面のスライドインアニメーションで確認済み)。
+  dma_display->setTextWrap(false);
 
   display_select_mode();
   delay(200);
